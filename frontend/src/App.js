@@ -252,34 +252,44 @@ const RestaurantModal = ({ restaurant, isOpen, onClose }) => {
           {/* Add Review Form */}
           <div className="bg-gray-50 rounded-lg p-4 mb-6">
             <h3 className="text-lg font-semibold mb-3">Write a Review</h3>
-            <form onSubmit={handleSubmitReview} className="space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  placeholder="Your name"
-                  value={newReview.user_name}
-                  onChange={(e) => setNewReview({...newReview, user_name: e.target.value})}
-                  className="border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            {user ? (
+              <div className="mb-3 flex items-center space-x-3">
+                <img 
+                  src={user.picture} 
+                  alt={user.name}
+                  className="w-10 h-10 rounded-full"
                 />
-                <div className="flex items-center space-x-2">
-                  <span className="text-sm font-medium">Rating:</span>
-                  <StarRating 
-                    rating={newReview.rating}
-                    onRatingChange={(rating) => setNewReview({...newReview, rating})}
-                  />
+                <div>
+                  <p className="font-medium">{user.name}</p>
+                  <p className="text-sm text-gray-500">{user.email}</p>
                 </div>
               </div>
+            ) : (
+              <div className="mb-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                <p className="text-blue-800">Please login to write a review</p>
+              </div>
+            )}
+            <form onSubmit={handleSubmitReview} className="space-y-3">
+              <div className="flex items-center space-x-2">
+                <span className="text-sm font-medium">Rating:</span>
+                <StarRating 
+                  rating={newReview.rating}
+                  onRatingChange={user ? (rating) => setNewReview({...newReview, rating}) : null}
+                  readOnly={!user}
+                />
+              </div>
               <textarea
-                placeholder="Share your experience..."
+                placeholder={user ? "Share your experience..." : "Please login to write a review"}
                 value={newReview.comment}
                 onChange={(e) => setNewReview({...newReview, comment: e.target.value})}
                 rows="3"
-                className="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                disabled={!user}
+                className="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
               />
               <button
                 type="submit"
-                disabled={isSubmitting}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+                disabled={isSubmitting || !user}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSubmitting ? 'Submitting...' : 'Submit Review'}
               </button>
