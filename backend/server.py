@@ -65,7 +65,9 @@ class RestaurantCreate(BaseModel):
 class Review(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     restaurant_id: str
+    user_id: str
     user_name: str
+    user_picture: str
     rating: int  # 1-5 stars
     comment: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
