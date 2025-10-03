@@ -156,8 +156,9 @@ const RestaurantCard = ({ restaurant, onViewDetails }) => {
 
 // Restaurant Details Modal
 const RestaurantModal = ({ restaurant, isOpen, onClose }) => {
+  const { user } = useAuth();
   const [reviews, setReviews] = useState([]);
-  const [newReview, setNewReview] = useState({ user_name: '', rating: 0, comment: '' });
+  const [newReview, setNewReview] = useState({ rating: 0, comment: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
