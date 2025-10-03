@@ -89,7 +89,44 @@ def prepare_for_mongo(data):
 def parse_from_mongo(item):
     if isinstance(item.get('created_at'), str):
         item['created_at'] = datetime.fromisoformat(item['created_at'].replace('Z', '+00:00'))
+    if isinstance(item.get('expires_at'), str):
+        item['expires_at'] = datetime.fromisoformat(item['expires_at'].replace('Z', '+00:00'))
     return item
+
+# Authentication helper functions
+async def get_current_user(request: Request) -> Optional[User]:
+    # Try to get session token from cookie first, then Authorization header
+    session_token = request.cookies.get("session_token")
+    
+    if not session_token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            session_token = auth_header[7:]
+    
+    if not session_token:
+        return None
+    
+    # Check if session exists and is not expired
+    session = await db.user_sessions.find_one({
+        "session_token": session_token,
+        "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()}
+    })
+    
+    if not session:
+        return None
+    
+    # Get user data
+    user_doc = await db.users.find_one({"id": session["user_id"]})
+    if not user_doc:
+        return None
+    
+    return User(**parse_from_mongo(user_doc))
+
+async def require_auth(request: Request) -> User:
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return user
 
 # Restaurant endpoints
 @api_router.get("/restaurants", response_model=List[Restaurant])
