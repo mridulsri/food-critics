@@ -72,7 +72,6 @@ class Review(BaseModel):
 
 class ReviewCreate(BaseModel):
     restaurant_id: str
-    user_name: str
     rating: int
     comment: str
 
