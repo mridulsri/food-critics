@@ -465,14 +465,21 @@ class FoodCriticAPITester:
     
     def run_all_tests(self):
         """Run all backend tests"""
-        print(f"🚀 Starting Food Critic Backend API Tests")
+        print(f"🚀 Starting Food Critic Backend API Tests with Emergent Auth")
         print(f"Backend URL: {self.base_url}")
         print("=" * 60)
         
-        # Test in order of priority
+        # Test in order of priority - focusing on auth system
         sample_data_success = self.test_sample_data_initialization()
         restaurant_api_success = self.test_restaurant_endpoints()
-        review_system_success = self.test_review_system()
+        
+        # NEW AUTH TESTS
+        auth_endpoints_success = self.test_auth_endpoints_without_session()
+        protected_reviews_success = self.test_protected_review_endpoints()
+        auth_session_success = self.test_auth_session_with_mock_data()
+        review_model_success = self.test_review_model_structure()
+        
+        # Keep existing tests
         search_success = self.test_search_functionality()
         
         # Summary
@@ -494,11 +501,14 @@ class FoodCriticAPITester:
             status = "✅" if result['success'] else "❌"
             print(f"{status} {result['test']}: {result['message']}")
         
-        # Overall assessment
+        # Overall assessment - Updated for auth system
         critical_systems = {
             "Sample Data Initialization": sample_data_success,
             "Restaurant API Endpoints": restaurant_api_success,
-            "Review System": review_system_success,
+            "Authentication Endpoints": auth_endpoints_success,
+            "Protected Review System": protected_reviews_success,
+            "Auth Session Management": auth_session_success,
+            "Review Model with User Data": review_model_success,
             "Search Functionality": search_success
         }
         
@@ -511,7 +521,7 @@ class FoodCriticAPITester:
                 all_critical_working = False
         
         if all_critical_working:
-            print(f"\n🎉 ALL CRITICAL BACKEND SYSTEMS ARE WORKING!")
+            print(f"\n🎉 ALL CRITICAL BACKEND SYSTEMS WITH AUTH ARE WORKING!")
         else:
             print(f"\n⚠️  SOME CRITICAL SYSTEMS HAVE ISSUES - NEEDS ATTENTION")
         
