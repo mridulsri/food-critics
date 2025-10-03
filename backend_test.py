@@ -303,6 +303,165 @@ class FoodCriticAPITester:
         except Exception as e:
             self.log_test("Search functionality", False, f"Exception: {str(e)}")
             return False
+
+    def test_auth_endpoints_without_session(self):
+        """Test authentication endpoints without valid session"""
+        print("\n=== Testing Authentication Endpoints (Unauthenticated) ===")
+        
+        success_count = 0
+        total_tests = 0
+        
+        # Test /api/auth/me without authentication - should fail
+        total_tests += 1
+        try:
+            response = self.session.get(f"{self.base_url}/auth/me")
+            if response.status_code == 401:
+                self.log_test("GET /auth/me (unauthenticated)", True, "Correctly returned 401 Unauthorized")
+                success_count += 1
+            else:
+                self.log_test("GET /auth/me (unauthenticated)", False, f"Expected 401, got {response.status_code}")
+        except Exception as e:
+            self.log_test("GET /auth/me (unauthenticated)", False, f"Exception: {str(e)}")
+        
+        # Test /api/auth/session without X-Session-ID header - should fail
+        total_tests += 1
+        try:
+            response = self.session.post(f"{self.base_url}/auth/session")
+            if response.status_code == 400:
+                self.log_test("POST /auth/session (no session ID)", True, "Correctly returned 400 Bad Request")
+                success_count += 1
+            else:
+                self.log_test("POST /auth/session (no session ID)", False, f"Expected 400, got {response.status_code}")
+        except Exception as e:
+            self.log_test("POST /auth/session (no session ID)", False, f"Exception: {str(e)}")
+        
+        # Test /api/auth/logout without session - should still work
+        total_tests += 1
+        try:
+            response = self.session.post(f"{self.base_url}/auth/logout")
+            if response.status_code == 200:
+                result = response.json()
+                if "message" in result:
+                    self.log_test("POST /auth/logout (no session)", True, f"Logout successful: {result['message']}")
+                    success_count += 1
+                else:
+                    self.log_test("POST /auth/logout (no session)", False, "Missing message in response")
+            else:
+                self.log_test("POST /auth/logout (no session)", False, f"HTTP {response.status_code}")
+        except Exception as e:
+            self.log_test("POST /auth/logout (no session)", False, f"Exception: {str(e)}")
+        
+        return success_count == total_tests
+
+    def test_protected_review_endpoints(self):
+        """Test that review creation requires authentication"""
+        print("\n=== Testing Protected Review Endpoints ===")
+        
+        success_count = 0
+        total_tests = 0
+        
+        # Get a restaurant to test with
+        try:
+            response = self.session.get(f"{self.base_url}/restaurants")
+            if response.status_code != 200 or not response.json():
+                self.log_test("Protected Review Setup", False, "No restaurants available for testing")
+                return False
+            
+            restaurants = response.json()
+            test_restaurant = restaurants[0]
+            restaurant_id = test_restaurant.get('id')
+            
+            if not restaurant_id:
+                self.log_test("Protected Review Setup", False, "No valid restaurant ID found")
+                return False
+            
+            # Test creating a review without authentication - should fail
+            total_tests += 1
+            new_review = {
+                "restaurant_id": restaurant_id,
+                "rating": 5,
+                "comment": "This should fail without authentication"
+            }
+            
+            # Clear any existing auth headers/cookies
+            temp_session = requests.Session()
+            review_response = temp_session.post(f"{self.base_url}/restaurants/{restaurant_id}/reviews", json=new_review)
+            
+            if review_response.status_code == 401:
+                self.log_test("POST /restaurants/{id}/reviews (unauthenticated)", True, "Correctly returned 401 Unauthorized")
+                success_count += 1
+            else:
+                self.log_test("POST /restaurants/{id}/reviews (unauthenticated)", False, f"Expected 401, got {review_response.status_code}")
+                
+        except Exception as e:
+            self.log_test("Protected Review Endpoints", False, f"Exception: {str(e)}")
+        
+        return success_count == total_tests
+
+    def test_auth_session_with_mock_data(self):
+        """Test auth session endpoint with mock session data"""
+        print("\n=== Testing Authentication Session Creation (Mock) ===")
+        
+        success_count = 0
+        total_tests = 0
+        
+        # Test with invalid session ID - should fail
+        total_tests += 1
+        try:
+            headers = {"X-Session-ID": "invalid-session-id-12345"}
+            response = self.session.post(f"{self.base_url}/auth/session", headers=headers)
+            
+            if response.status_code in [400, 401, 500]:
+                self.log_test("POST /auth/session (invalid session)", True, f"Correctly rejected invalid session: HTTP {response.status_code}")
+                success_count += 1
+            else:
+                self.log_test("POST /auth/session (invalid session)", False, f"Unexpected response: HTTP {response.status_code}")
+                
+        except Exception as e:
+            self.log_test("POST /auth/session (invalid session)", False, f"Exception: {str(e)}")
+        
+        return success_count == total_tests
+
+    def test_review_model_structure(self):
+        """Test that review model includes user information"""
+        print("\n=== Testing Review Model Structure ===")
+        
+        try:
+            # Get restaurants first
+            response = self.session.get(f"{self.base_url}/restaurants")
+            if response.status_code != 200 or not response.json():
+                self.log_test("Review Model Test Setup", False, "No restaurants available")
+                return False
+            
+            restaurants = response.json()
+            
+            # Find a restaurant with existing reviews
+            for restaurant in restaurants:
+                restaurant_id = restaurant.get('id')
+                if restaurant_id:
+                    reviews_response = self.session.get(f"{self.base_url}/restaurants/{restaurant_id}/reviews")
+                    if reviews_response.status_code == 200:
+                        reviews = reviews_response.json()
+                        if reviews:
+                            # Check if reviews have the new user fields
+                            first_review = reviews[0]
+                            required_fields = ['user_id', 'user_name', 'user_picture']
+                            has_user_fields = all(field in first_review for field in required_fields)
+                            
+                            if has_user_fields:
+                                self.log_test("Review Model Structure", True, "Reviews contain user information (user_id, user_name, user_picture)")
+                                return True
+                            else:
+                                missing_fields = [field for field in required_fields if field not in first_review]
+                                self.log_test("Review Model Structure", False, f"Reviews missing user fields: {missing_fields}")
+                                return False
+            
+            self.log_test("Review Model Structure", False, "No existing reviews found to test model structure")
+            return False
+            
+        except Exception as e:
+            self.log_test("Review Model Structure", False, f"Exception: {str(e)}")
+            return False
     
     def run_all_tests(self):
         """Run all backend tests"""
