@@ -128,6 +128,110 @@ async def require_auth(request: Request) -> User:
         raise HTTPException(status_code=401, detail="Authentication required")
     return user
 
+# Authentication endpoints
+@api_router.post("/auth/session")
+async def create_session(request: Request, response: Response):
+    session_id = request.headers.get("X-Session-ID")
+    if not session_id:
+        raise HTTPException(status_code=400, detail="Session ID required")
+    
+    # Call Emergent auth service to get user data
+    try:
+        async with httpx.AsyncClient() as client:
+            auth_response = await client.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": session_id},
+                timeout=10.0
+            )
+            
+        if auth_response.status_code != 200:
+            raise HTTPException(status_code=400, detail="Invalid session")
+            
+        user_data = auth_response.json()
+        
+        # Check if user already exists
+        existing_user = await db.users.find_one({"email": user_data["email"]})
+        
+        if existing_user:
+            user = User(**parse_from_mongo(existing_user))
+        else:
+            # Create new user
+            user = User(
+                email=user_data["email"],
+                name=user_data["name"],
+                picture=user_data["picture"]
+            )
+            user_dict = prepare_for_mongo(user.dict())
+            await db.users.insert_one(user_dict)
+        
+        # Create session
+        session_token = user_data["session_token"]
+        expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+        
+        user_session = UserSession(
+            user_id=user.id,
+            session_token=session_token,
+            expires_at=expires_at
+        )
+        
+        session_dict = prepare_for_mongo(user_session.dict())
+        await db.user_sessions.insert_one(session_dict)
+        
+        # Set httpOnly cookie
+        response.set_cookie(
+            key="session_token",
+            value=session_token,
+            httponly=True,
+            secure=True,
+            samesite="none",
+            path="/",
+            max_age=7 * 24 * 60 * 60  # 7 days
+        )
+        
+        return {
+            "user": {
+                "id": user.id,
+                "email": user.email,
+                "name": user.name,
+                "picture": user.picture
+            },
+            "session_token": session_token
+        }
+        
+    except httpx.RequestError:
+        raise HTTPException(status_code=500, detail="Authentication service error")
+
+@api_router.get("/auth/me")
+async def get_current_user_info(request: Request):
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "picture": user.picture
+    }
+
+@api_router.post("/auth/logout")
+async def logout(request: Request, response: Response):
+    session_token = request.cookies.get("session_token")
+    
+    if session_token:
+        # Delete session from database
+        await db.user_sessions.delete_one({"session_token": session_token})
+        
+        # Clear cookie
+        response.delete_cookie(
+            key="session_token",
+            path="/",
+            secure=True,
+            samesite="none"
+        )
+    
+    return {"message": "Logged out successfully"}
+
 # Restaurant endpoints
 @api_router.get("/restaurants", response_model=List[Restaurant])
 async def get_restaurants(cuisine: Optional[str] = None):
