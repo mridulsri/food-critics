@@ -303,15 +303,22 @@ const RestaurantModal = ({ restaurant, isOpen, onClose }) => {
               {reviews.map((review) => (
                 <div key={review.id} className="border-b pb-4">
                   <div className="flex justify-between items-start mb-2">
-                    <div>
-                      <h4 className="font-medium">{review.user_name}</h4>
-                      <StarRating rating={review.rating} readOnly />
+                    <div className="flex items-center space-x-3">
+                      <img 
+                        src={review.user_picture} 
+                        alt={review.user_name}
+                        className="w-8 h-8 rounded-full"
+                      />
+                      <div>
+                        <h4 className="font-medium">{review.user_name}</h4>
+                        <StarRating rating={review.rating} readOnly />
+                      </div>
                     </div>
                     <span className="text-sm text-gray-500">
                       {new Date(review.created_at).toLocaleDateString()}
                     </span>
                   </div>
-                  <p className="text-gray-700">{review.comment}</p>
+                  <p className="text-gray-700 ml-11">{review.comment}</p>
                 </div>
               ))}
               {reviews.length === 0 && (
