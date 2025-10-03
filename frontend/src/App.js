@@ -178,19 +178,30 @@ const RestaurantModal = ({ restaurant, isOpen, onClose }) => {
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
-    if (!newReview.user_name || !newReview.rating || !newReview.comment) {
-      alert('Please fill in all fields');
+    if (!user) {
+      alert('Please login to submit a review');
+      return;
+    }
+    if (!newReview.rating || !newReview.comment) {
+      alert('Please provide rating and comment');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await axios.post(`${API}/restaurants/${restaurant.id}/reviews`, newReview);
-      setNewReview({ user_name: '', rating: 0, comment: '' });
+      await axios.post(`${API}/restaurants/${restaurant.id}/reviews`, newReview, {
+        withCredentials: true
+      });
+      setNewReview({ rating: 0, comment: '' });
       fetchReviews();
+      onClose(); // Close modal and refresh restaurants to get updated ratings
     } catch (error) {
       console.error('Error submitting review:', error);
-      alert('Error submitting review');
+      if (error.response?.status === 401) {
+        alert('Please login to submit reviews');
+      } else {
+        alert('Error submitting review');
+      }
     } finally {
       setIsSubmitting(false);
     }
