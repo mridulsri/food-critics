@@ -1,52 +1,376 @@
-import { useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
 import axios from "axios";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
+// Star Rating Component
+const StarRating = ({ rating, onRatingChange, readOnly = false }) => {
+  const [hoverRating, setHoverRating] = useState(0);
 
   return (
-    <div>
-      <header className="App-header">
-        <a
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
+    <div className="flex">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <button
+          key={star}
+          type="button"
+          disabled={readOnly}
+          className={`text-2xl ${
+            (hoverRating || rating) >= star
+              ? 'text-yellow-400'
+              : 'text-gray-300'
+          } ${!readOnly ? 'hover:text-yellow-300 cursor-pointer' : 'cursor-default'}`}
+          onClick={() => !readOnly && onRatingChange && onRatingChange(star)}
+          onMouseEnter={() => !readOnly && setHoverRating(star)}
+          onMouseLeave={() => !readOnly && setHoverRating(0)}
         >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
+          ★
+        </button>
+      ))}
     </div>
   );
 };
 
-function App() {
+// Restaurant Card Component
+const RestaurantCard = ({ restaurant, onViewDetails }) => {
   return (
-    <div className="App">
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+    <div className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300">
+      <div className="relative h-48">
+        <img 
+          src={restaurant.image_url} 
+          alt={restaurant.name}
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute top-4 right-4 bg-white px-2 py-1 rounded-full text-sm font-medium">
+          {restaurant.price_range}
+        </div>
+      </div>
+      <div className="p-6">
+        <div className="flex justify-between items-start mb-2">
+          <h3 className="text-xl font-bold text-gray-900">{restaurant.name}</h3>
+          <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-xs font-medium">
+            {restaurant.cuisine_type}
+          </span>
+        </div>
+        <p className="text-gray-600 mb-3 text-sm">{restaurant.description}</p>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <StarRating rating={restaurant.average_rating} readOnly />
+            <span className="text-sm text-gray-500">
+              ({restaurant.total_reviews} reviews)
+            </span>
+          </div>
+          <button
+            onClick={() => onViewDetails(restaurant)}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
+          >
+            View Details
+          </button>
+        </div>
+        <p className="text-gray-500 text-sm mt-2">{restaurant.address}</p>
+      </div>
+    </div>
+  );
+};
+
+// Restaurant Details Modal
+const RestaurantModal = ({ restaurant, isOpen, onClose }) => {
+  const [reviews, setReviews] = useState([]);
+  const [newReview, setNewReview] = useState({ user_name: '', rating: 0, comment: '' });
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && restaurant) {
+      fetchReviews();
+    }
+  }, [isOpen, restaurant]);
+
+  const fetchReviews = async () => {
+    try {
+      const response = await axios.get(`${API}/restaurants/${restaurant.id}/reviews`);
+      setReviews(response.data);
+    } catch (error) {
+      console.error('Error fetching reviews:', error);
+    }
+  };
+
+  const handleSubmitReview = async (e) => {
+    e.preventDefault();
+    if (!newReview.user_name || !newReview.rating || !newReview.comment) {
+      alert('Please fill in all fields');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await axios.post(`${API}/restaurants/${restaurant.id}/reviews`, newReview);
+      setNewReview({ user_name: '', rating: 0, comment: '' });
+      fetchReviews();
+    } catch (error) {
+      console.error('Error submitting review:', error);
+      alert('Error submitting review');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (!isOpen || !restaurant) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+      <div className="bg-white rounded-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="relative h-64">
+          <img 
+            src={restaurant.image_url} 
+            alt={restaurant.name}
+            className="w-full h-full object-cover rounded-t-xl"
+          />
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 bg-white text-black rounded-full p-2 hover:bg-gray-100"
+          >
+            ✕
+          </button>
+        </div>
+        
+        <div className="p-6">
+          <div className="flex justify-between items-start mb-4">
+            <div>
+              <h2 className="text-3xl font-bold text-gray-900 mb-2">{restaurant.name}</h2>
+              <div className="flex items-center space-x-4">
+                <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-medium">
+                  {restaurant.cuisine_type}
+                </span>
+                <span className="font-bold text-lg">{restaurant.price_range}</span>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="flex items-center space-x-2 mb-1">
+                <StarRating rating={restaurant.average_rating} readOnly />
+                <span className="text-xl font-bold">{restaurant.average_rating}</span>
+              </div>
+              <p className="text-gray-500 text-sm">({restaurant.total_reviews} reviews)</p>
+            </div>
+          </div>
+
+          <p className="text-gray-700 mb-4">{restaurant.description}</p>
+          <p className="text-gray-600 mb-6">📍 {restaurant.address}</p>
+
+          {/* Add Review Form */}
+          <div className="bg-gray-50 rounded-lg p-4 mb-6">
+            <h3 className="text-lg font-semibold mb-3">Write a Review</h3>
+            <form onSubmit={handleSubmitReview} className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  placeholder="Your name"
+                  value={newReview.user_name}
+                  onChange={(e) => setNewReview({...newReview, user_name: e.target.value})}
+                  className="border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <div className="flex items-center space-x-2">
+                  <span className="text-sm font-medium">Rating:</span>
+                  <StarRating 
+                    rating={newReview.rating}
+                    onRatingChange={(rating) => setNewReview({...newReview, rating})}
+                  />
+                </div>
+              </div>
+              <textarea
+                placeholder="Share your experience..."
+                value={newReview.comment}
+                onChange={(e) => setNewReview({...newReview, comment: e.target.value})}
+                rows="3"
+                className="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+              >
+                {isSubmitting ? 'Submitting...' : 'Submit Review'}
+              </button>
+            </form>
+          </div>
+
+          {/* Reviews List */}
+          <div>
+            <h3 className="text-lg font-semibold mb-3">Reviews ({reviews.length})</h3>
+            <div className="space-y-4">
+              {reviews.map((review) => (
+                <div key={review.id} className="border-b pb-4">
+                  <div className="flex justify-between items-start mb-2">
+                    <div>
+                      <h4 className="font-medium">{review.user_name}</h4>
+                      <StarRating rating={review.rating} readOnly />
+                    </div>
+                    <span className="text-sm text-gray-500">
+                      {new Date(review.created_at).toLocaleDateString()}
+                    </span>
+                  </div>
+                  <p className="text-gray-700">{review.comment}</p>
+                </div>
+              ))}
+              {reviews.length === 0 && (
+                <p className="text-gray-500 text-center py-8">No reviews yet. Be the first to review!</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Main App Component
+function App() {
+  const [restaurants, setRestaurants] = useState([]);
+  const [filteredRestaurants, setFilteredRestaurants] = useState([]);
+  const [selectedRestaurant, setSelectedRestaurant] = useState(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCuisine, setSelectedCuisine] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchRestaurants();
+    initializeData();
+  }, []);
+
+  useEffect(() => {
+    filterRestaurants();
+  }, [restaurants, searchTerm, selectedCuisine]);
+
+  const initializeData = async () => {
+    try {
+      await axios.post(`${API}/init-data`);
+    } catch (error) {
+      console.error('Error initializing data:', error);
+    }
+  };
+
+  const fetchRestaurants = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${API}/restaurants`);
+      setRestaurants(response.data);
+    } catch (error) {
+      console.error('Error fetching restaurants:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filterRestaurants = () => {
+    let filtered = restaurants;
+
+    if (searchTerm) {
+      filtered = filtered.filter(restaurant =>
+        restaurant.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        restaurant.cuisine_type.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        restaurant.description.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+    }
+
+    if (selectedCuisine) {
+      filtered = filtered.filter(restaurant => 
+        restaurant.cuisine_type === selectedCuisine
+      );
+    }
+
+    setFilteredRestaurants(filtered);
+  };
+
+  const handleViewDetails = (restaurant) => {
+    setSelectedRestaurant(restaurant);
+    setIsModalOpen(true);
+  };
+
+  const handleCloseModal = () => {
+    setIsModalOpen(false);
+    setSelectedRestaurant(null);
+    fetchRestaurants(); // Refresh to get updated ratings
+  };
+
+  const cuisineTypes = [...new Set(restaurants.map(r => r.cuisine_type))];
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <header className="bg-white shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 py-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">🍴 Food Critic</h1>
+              <p className="text-gray-600 mt-1">Discover amazing restaurants and share your experiences</p>
+            </div>
+            
+            {/* Search and Filter */}
+            <div className="mt-4 md:mt-0 flex flex-col sm:flex-row gap-3">
+              <input
+                type="text"
+                placeholder="Search restaurants..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-64"
+              />
+              <select
+                value={selectedCuisine}
+                onChange={(e) => setSelectedCuisine(e.target.value)}
+                className="px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">All Cuisines</option>
+                {cuisineTypes.map(cuisine => (
+                  <option key={cuisine} value={cuisine}>{cuisine}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 py-8">
+        {loading ? (
+          <div className="text-center py-12">
+            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            <p className="mt-2 text-gray-600">Loading restaurants...</p>
+          </div>
+        ) : (
+          <>
+            <div className="mb-6">
+              <p className="text-gray-600">
+                Showing {filteredRestaurants.length} of {restaurants.length} restaurants
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredRestaurants.map((restaurant) => (
+                <RestaurantCard
+                  key={restaurant.id}
+                  restaurant={restaurant}
+                  onViewDetails={handleViewDetails}
+                />
+              ))}
+            </div>
+
+            {filteredRestaurants.length === 0 && !loading && (
+              <div className="text-center py-12">
+                <p className="text-gray-600 text-lg">No restaurants found matching your criteria.</p>
+                <p className="text-gray-500 mt-2">Try adjusting your search or filters.</p>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Restaurant Modal */}
+      <RestaurantModal
+        restaurant={selectedRestaurant}
+        isOpen={isModalOpen}
+        onClose={handleCloseModal}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,10 +6,9 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 import uuid
-from datetime import datetime
-
+from datetime import datetime, timezone
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -20,37 +19,209 @@ client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
 # Create the main app without a prefix
-app = FastAPI()
+app = FastAPI(title="Food Critic API")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
-
-# Define Models
-class StatusCheck(BaseModel):
+# Models
+class Restaurant(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    name: str
+    cuisine_type: str
+    description: str
+    address: str
+    phone: Optional[str] = None
+    price_range: str  # $, $$, $$$, $$$$
+    image_url: str
+    average_rating: float = 0.0
+    total_reviews: int = 0
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class RestaurantCreate(BaseModel):
+    name: str
+    cuisine_type: str
+    description: str
+    address: str
+    phone: Optional[str] = None
+    price_range: str
+    image_url: str
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+class Review(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    restaurant_id: str
+    user_name: str
+    rating: int  # 1-5 stars
+    comment: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
+class ReviewCreate(BaseModel):
+    restaurant_id: str
+    user_name: str
+    rating: int
+    comment: str
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+# Helper function to prepare data for MongoDB
+def prepare_for_mongo(data):
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if isinstance(value, datetime):
+                data[key] = value.isoformat()
+    return data
+
+# Helper function to parse data from MongoDB
+def parse_from_mongo(item):
+    if isinstance(item.get('created_at'), str):
+        item['created_at'] = datetime.fromisoformat(item['created_at'].replace('Z', '+00:00'))
+    return item
+
+# Restaurant endpoints
+@api_router.get("/restaurants", response_model=List[Restaurant])
+async def get_restaurants(cuisine: Optional[str] = None):
+    query = {}
+    if cuisine:
+        query["cuisine_type"] = {"$regex": cuisine, "$options": "i"}
+    
+    restaurants = await db.restaurants.find(query).to_list(1000)
+    return [Restaurant(**parse_from_mongo(restaurant)) for restaurant in restaurants]
+
+@api_router.get("/restaurants/{restaurant_id}", response_model=Restaurant)
+async def get_restaurant(restaurant_id: str):
+    restaurant = await db.restaurants.find_one({"id": restaurant_id})
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    return Restaurant(**parse_from_mongo(restaurant))
+
+@api_router.post("/restaurants", response_model=Restaurant)
+async def create_restaurant(restaurant_data: RestaurantCreate):
+    restaurant = Restaurant(**restaurant_data.dict())
+    restaurant_dict = prepare_for_mongo(restaurant.dict())
+    await db.restaurants.insert_one(restaurant_dict)
+    return restaurant
+
+# Review endpoints
+@api_router.get("/restaurants/{restaurant_id}/reviews", response_model=List[Review])
+async def get_restaurant_reviews(restaurant_id: str):
+    reviews = await db.reviews.find({"restaurant_id": restaurant_id}).sort("created_at", -1).to_list(1000)
+    return [Review(**parse_from_mongo(review)) for review in reviews]
+
+@api_router.post("/restaurants/{restaurant_id}/reviews", response_model=Review)
+async def create_review(restaurant_id: str, review_data: ReviewCreate):
+    # Check if restaurant exists
+    restaurant = await db.restaurants.find_one({"id": restaurant_id})
+    if not restaurant:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    
+    review_data.restaurant_id = restaurant_id
+    review = Review(**review_data.dict())
+    review_dict = prepare_for_mongo(review.dict())
+    await db.reviews.insert_one(review_dict)
+    
+    # Update restaurant average rating
+    await update_restaurant_rating(restaurant_id)
+    
+    return review
+
+async def update_restaurant_rating(restaurant_id: str):
+    # Calculate new average rating
+    pipeline = [
+        {"$match": {"restaurant_id": restaurant_id}},
+        {"$group": {"_id": None, "avg_rating": {"$avg": "$rating"}, "count": {"$sum": 1}}}
+    ]
+    result = await db.reviews.aggregate(pipeline).to_list(1)
+    
+    if result:
+        avg_rating = round(result[0]["avg_rating"], 1)
+        total_reviews = result[0]["count"]
+        await db.restaurants.update_one(
+            {"id": restaurant_id},
+            {"$set": {"average_rating": avg_rating, "total_reviews": total_reviews}}
+        )
+
+# Search endpoint
+@api_router.get("/search", response_model=List[Restaurant])
+async def search_restaurants(q: str):
+    query = {
+        "$or": [
+            {"name": {"$regex": q, "$options": "i"}},
+            {"cuisine_type": {"$regex": q, "$options": "i"}},
+            {"description": {"$regex": q, "$options": "i"}}
+        ]
+    }
+    restaurants = await db.restaurants.find(query).to_list(1000)
+    return [Restaurant(**parse_from_mongo(restaurant)) for restaurant in restaurants]
+
+# Initialize sample data
+@api_router.post("/init-data")
+async def initialize_sample_data():
+    # Check if data already exists
+    existing = await db.restaurants.count_documents({})
+    if existing > 0:
+        return {"message": "Sample data already exists"}
+    
+    sample_restaurants = [
+        {
+            "name": "Bella Vista",
+            "cuisine_type": "Italian",
+            "description": "Authentic Italian dining with handmade pasta and wood-fired pizzas",
+            "address": "123 Main St, Downtown",
+            "phone": "(555) 123-4567",
+            "price_range": "$$$",
+            "image_url": "https://images.unsplash.com/photo-1414235077428-338989a2e8c0"
+        },
+        {
+            "name": "Sakura Sushi",
+            "cuisine_type": "Japanese",
+            "description": "Fresh sushi and traditional Japanese dishes in an elegant setting",
+            "address": "456 Oak Ave, Midtown",
+            "phone": "(555) 987-6543",
+            "price_range": "$$$$",
+            "image_url": "https://images.unsplash.com/photo-1467003909585-2f8a72700288"
+        },
+        {
+            "name": "The Grill House",
+            "cuisine_type": "American",
+            "description": "Classic American steakhouse with premium cuts and craft cocktails",
+            "address": "789 Elm St, Uptown",
+            "phone": "(555) 456-7890",
+            "price_range": "$$$",
+            "image_url": "https://images.unsplash.com/photo-1550367363-ea12860cc124"
+        },
+        {
+            "name": "Taco Libre",
+            "cuisine_type": "Mexican",
+            "description": "Vibrant Mexican street food with fresh ingredients and bold flavors",
+            "address": "321 Pine St, South Side",
+            "phone": "(555) 234-5678",
+            "price_range": "$$",
+            "image_url": "https://images.unsplash.com/photo-1600891964599-f61ba0e24092"
+        },
+        {
+            "name": "Burger Junction",
+            "cuisine_type": "American",
+            "description": "Gourmet burgers and craft fries in a casual, family-friendly atmosphere",
+            "address": "654 Maple Ave, West End",
+            "phone": "(555) 345-6789",
+            "price_range": "$$",
+            "image_url": "https://images.unsplash.com/photo-1502998070258-dc1338445ac2"
+        },
+        {
+            "name": "Ocean's Bounty",
+            "cuisine_type": "Seafood",
+            "description": "Fresh seafood and coastal cuisine with spectacular harbor views",
+            "address": "987 Harbor Dr, Waterfront",
+            "phone": "(555) 567-8901",
+            "price_range": "$$$$",
+            "image_url": "https://images.unsplash.com/photo-1651440204227-a9a5b9d19712"
+        }
+    ]
+    
+    for restaurant_data in sample_restaurants:
+        restaurant = Restaurant(**restaurant_data)
+        restaurant_dict = prepare_for_mongo(restaurant.dict())
+        await db.restaurants.insert_one(restaurant_dict)
+    
+    return {"message": "Sample data initialized successfully"}
 
 # Include the router in the main app
 app.include_router(api_router)
