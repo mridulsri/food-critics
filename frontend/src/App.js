@@ -333,7 +333,8 @@ const RestaurantModal = ({ restaurant, isOpen, onClose }) => {
 };
 
 // Main App Component
-function App() {
+function AppContent() {
+  const { user, loading: authLoading, login, logout } = useAuth();
   const [restaurants, setRestaurants] = useState([]);
   const [filteredRestaurants, setFilteredRestaurants] = useState([]);
   const [selectedRestaurant, setSelectedRestaurant] = useState(null);
