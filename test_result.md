@@ -228,9 +228,7 @@ metadata:
 
 test_plan:
   current_focus:
-    - "Restaurant API endpoints"
-    - "Sample data initialization"
-    - "Review system with rating updates"
+    - "Emergent Auth authentication system"
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
