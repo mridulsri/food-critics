@@ -263,14 +263,25 @@ async def get_restaurant_reviews(restaurant_id: str):
     return [Review(**parse_from_mongo(review)) for review in reviews]
 
 @api_router.post("/restaurants/{restaurant_id}/reviews", response_model=Review)
-async def create_review(restaurant_id: str, review_data: ReviewCreate):
+async def create_review(restaurant_id: str, review_data: ReviewCreate, request: Request):
+    # Require authentication
+    user = await require_auth(request)
+    
     # Check if restaurant exists
     restaurant = await db.restaurants.find_one({"id": restaurant_id})
     if not restaurant:
         raise HTTPException(status_code=404, detail="Restaurant not found")
     
-    review_data.restaurant_id = restaurant_id
-    review = Review(**review_data.dict())
+    # Create review with user information
+    review = Review(
+        restaurant_id=restaurant_id,
+        user_id=user.id,
+        user_name=user.name,
+        user_picture=user.picture,
+        rating=review_data.rating,
+        comment=review_data.comment
+    )
+    
     review_dict = prepare_for_mongo(review.dict())
     await db.reviews.insert_one(review_dict)
     
